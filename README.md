@@ -1,8 +1,8 @@
 # Read the Round
 
-**Scout the tendency. Rehearse the decision. Review the evidence.**
+**See earlier patterns. Review later evidence.**
 
-Read the Round is an independent, local-first historical esports scouting and prediction-practice prototype for the Cloud9 x JetBrains Sky's The Limit 2026, Category 1. It turns earlier-series attack outcomes into a coach-readable prior and uses later held-out rounds as player rehearsal cases. It is not a live-match tool, an automated anti-strat system, or a claim that a player improved.
+Read the Round is an independent, local-first historical opponent evidence review prototype for the Cloud9 x JetBrains Sky's The Limit 2026, Category 1. It helps a coach decide which historical attack tendencies deserve discussion, inspect individual exceptions, and compare selected later rounds with an earlier reference. It is not a live-match tool, an automated anti-strat system, or a prediction model.
 
 ## Run the current app
 
@@ -24,15 +24,15 @@ venv/bin/python -m pip install -r requirements.txt
 venv/bin/python tactical_app.py
 ```
 
-Open http://127.0.0.1:8001 in a modern browser. The server listens only on loopback. Stop with Ctrl+C. Without a valid local artifact, the app displays fictional examples labeled Synthetic data.
+Open http://127.0.0.1:8001 in a modern browser. The server listens only on loopback. Stop with Ctrl+C. Without a valid local artifact, the app displays fictional examples labeled Synthetic demonstration.
 
 ## Try the three-stage workflow
 
-1. **Scout:** Compare earlier-series frequencies for broad A/B/C completed-plant outcomes or no observed completed plant, using relative equipment-value filters and sample counts.
-2. **Drill:** Read the round context, role lineups and coarse opening setup. Pick the outcome and confidence, optionally peek at a prior, then lock and reveal the observed historical result.
-3. **Results:** Compare accuracy against the training-only majority on the exact same locked rounds, both overall and for drills with no prior peek. Review confident misses and rounds where the opponent followed or departed from the baseline.
+1. **Brief:** Understand the most common earlier outcome and the size of the sample, across A/B/C completed-plant outcomes and no observed completed plant. Filter by attacking versus defending team loadout value; Even means totals differ by 5,000 or less.
+2. **Cases:** Inspect chronologically selected later rounds in the same loadout scope. See score, loadouts, estimated groups at barrier drop, lineups, equipment, and the observed outcome alongside the historical reference. Hide/reveal the outcome if useful for a coaching discussion.
+3. **Review:** Compare the earlier and selected later outcome distributions, see how often an observed outcome matches one of the most frequent earlier outcomes, and return directly to individual cases. Ties count as matches; no earlier reference is reported separately. Selected cases are not representative of all later attacks.
 
-No in-drill peek is not an anti-cheat guarantee: the Scout view is always accessible. No outcome is inferred from a player's intention. Missing or ambiguous observations are excluded rather than labeled no plant.
+The reference uses the same loadout group when at least eight earlier eligible attacks exist, otherwise all earlier attacks. This threshold is not a guarantee of reliability. No outcome is inferred from player intent. Missing or ambiguous observations are excluded rather than labeled no plant.
 
 ## Licensed historical data (authorized participants only)
 
@@ -52,7 +52,7 @@ python scripts/build_demo.py --output dist/demo
 python -m http.server 8080 --bind 127.0.0.1 --directory dist/demo
 ```
 
-Open http://127.0.0.1:8080. Use a new or empty output directory for each build. The export generates only fictional demo data and three UI assets plus the HTML. It uses relative URLs and can be hosted as a static site under a repository subpath. Do not deploy the licensed-local server or its artifacts.
+Open http://127.0.0.1:8080. Use a new or empty output directory for each build. The export generates only fictional demo data and the HTML, JavaScript, CSS and fictional JSON. It uses relative URLs and can be hosted as a static site under a repository subpath. Do not deploy the licensed-local server or its artifacts.
 
 ## Verify
 
@@ -61,7 +61,7 @@ python -m unittest discover -s tests -v
 node --check web/tactical.js
 ```
 
-Optional browser tests: install requirements-dev.txt and Playwright Chromium (or set SCOUT_BROWSER to an installed Chromium-family browser), then run python tests/ui_tactical.py. The optional --licensed-local flag checks an already-built authorized local artifact only. No raw routes or external requests are permitted by the browser regression.
+Optional browser tests: install requirements-dev.txt and Playwright Chromium (or set SCOUT_BROWSER to an installed Chromium-family browser), then run python tests/ui_tactical.py. The optional --licensed-local flag checks an already-built authorized local artifact only. Run python tests/ui_static_demo.py to test the synthetic export at a repository subpath. No raw routes or external requests are permitted by the browser regressions.
 
 The original utility-origin prototype remains in app.py on port 8000 as an earlier experiment; the submission candidate is tactical_app.py on port 8001.
 

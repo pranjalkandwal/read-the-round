@@ -1,86 +1,75 @@
-<!doctype html>
-<html lang="en" data-palette="night">
+<!DOCTYPE html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Read the Round | Lotus Attack Lab</title>
+  <title>Read the Round — Historical Evidence Review</title>
+  <meta name="description" content="Independent offline historical esports opponent evidence review for coaching discussions.">
   <link rel="stylesheet" href="/tactical.css">
   <script src="/tactical.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
-  <div id="app" class="shell">
-    <header class="masthead">
-      <div class="masthead-top">
+  <div class="shell">
+    <div id="app">
+      <header class="masthead">
         <div class="brand">
-          <div class="brand-meta">
-            <span id="context-line" class="context-line">Loading local data…</span>
-            <span id="mode-badge" class="mode-badge">Local</span>
-          </div>
           <h1 class="site-title">Read the Round</h1>
+          <p class="site-tagline">See earlier patterns. Review later evidence.</p>
         </div>
-        <button id="reset-btn" type="button" class="btn-ghost btn-sm">Reset session</button>
-      </div>
-      <nav class="tabs" role="tablist" aria-label="Workspace views">
-        <button id="tab-scout" type="button" class="tab is-active" role="tab" aria-selected="true" aria-controls="scout" tabindex="0">Scout</button>
-        <button id="tab-drill" type="button" class="tab" role="tab" aria-selected="false" aria-controls="drill" tabindex="-1">Drill <span id="tab-drill-meta" class="tab-meta"></span></button>
-        <button id="tab-results" type="button" class="tab" role="tab" aria-selected="false" aria-controls="results" tabindex="-1">Results</button>
+        <div class="brand-meta">
+          <span id="context-line">Historical opponent evidence</span>
+          <span id="mode-badge">Offline review</span>
+        </div>
+      </header>
+
+      <section class="scope-toolbar" aria-label="Loadout filter for Brief, Cases and Review">
+        <div class="scope-group">
+          <span class="scope-label" id="scope-label">Attacker vs defender loadout</span>
+          <p class="scope-definition" id="scope-definition">Even means team totals differ by 5,000 or less.</p>
+        </div>
+        <div class="econ-filter" role="group" aria-labelledby="scope-label" aria-describedby="scope-definition">
+          <button type="button" class="econ-btn" data-econ="all" aria-pressed="true">All</button>
+          <button type="button" class="econ-btn" data-econ="behind" aria-pressed="false">Lower</button>
+          <button type="button" class="econ-btn" data-econ="even" aria-pressed="false">Even</button>
+          <button type="button" class="econ-btn" data-econ="ahead" aria-pressed="false">Higher</button>
+        </div>
+        <p id="scope-summary" class="scope-summary">Loading sample…</p>
+      </section>
+
+      <nav class="tabs" role="tablist" aria-label="Review sections">
+        <button type="button" class="tab tab-btn" role="tab" id="tab-brief" aria-controls="brief" aria-selected="true" tabindex="0">Brief</button>
+        <button type="button" class="tab tab-btn" role="tab" id="tab-cases" aria-controls="cases" aria-selected="false" tabindex="-1">Cases</button>
+        <button type="button" class="tab tab-btn" role="tab" id="tab-review" aria-controls="review" aria-selected="false" tabindex="-1">Review</button>
       </nav>
-    </header>
 
-    <main id="main" class="main">
-      <p id="live-status" class="sr-only" role="status" aria-live="polite"></p>
-      <div id="load-error" class="notice-error" hidden></div>
+      <p id="live-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+      <div id="load-error" class="load-error" role="alert" hidden></div>
 
-      <section id="scout" class="view" role="tabpanel" aria-labelledby="tab-scout">
-        <div class="section-head">
-          <div>
-            <h2 id="scout-metric" class="section-title">Completed spike plant outcome</h2>
-            <p id="scout-sub" class="section-sub">Earlier training series only</p>
+      <main class="workspace">
+        <section id="brief" class="tab-panel" role="tabpanel" aria-labelledby="tab-brief">
+          <div id="brief-body">
+            <p class="subtle">Loading historical brief...</p>
           </div>
-          <div id="econ-filter" class="econ-filter" role="group" aria-label="Filter by relative economy">
-            <button type="button" class="econ-btn is-active" data-econ="all" aria-pressed="true">All</button>
-            <button type="button" class="econ-btn" data-econ="behind" aria-pressed="false">Behind</button>
-            <button type="button" class="econ-btn" data-econ="even" aria-pressed="false">Even</button>
-            <button type="button" class="econ-btn" data-econ="ahead" aria-pressed="false">Ahead</button>
+        </section>
+
+        <section id="cases" class="tab-panel" role="tabpanel" aria-labelledby="tab-cases" hidden>
+          <div id="case-body">
+            <p class="subtle">Loading historical cases...</p>
           </div>
-        </div>
+        </section>
 
-        <div id="scout-summary" class="scout-band"></div>
-
-        <p class="scope-note">Training-only history, no live advice. A/B/C are broad inferred plant areas; N means no observed completed plant. Opening counts are coarse barrier-drop estimates, not exact map coordinates.</p>
-
-        <div class="scout-cta-row">
-          <p class="econ-note">Relative economy uses loadout difference: behind under −5,000, ahead over +5,000, otherwise even.</p>
-          <button id="start-drill" type="button" class="btn-primary">Start Drill</button>
-        </div>
-
-        <details id="scout-details" class="disclosure">
-          <summary class="disclosure-sum">Economy breakdown &amp; data provenance</summary>
-          <div id="scout-details-body" class="disclosure-body"></div>
-        </details>
-      </section>
-
-      <section id="drill" class="view" role="tabpanel" aria-labelledby="tab-drill" hidden>
-        <div class="drill-nav-row">
-          <div id="drill-steps" class="drill-steps" role="navigation" aria-label="Select drill"></div>
-          <span id="drill-pos" class="drill-pos"></span>
-        </div>
-        <div id="drill-body" class="drill-body"></div>
-      </section>
-
-      <section id="results" class="view" role="tabpanel" aria-labelledby="tab-results" hidden>
-        <div class="section-head">
-          <div>
-            <h2 class="section-title">Session results</h2>
-            <p class="section-sub">Your locked drills compared with each drill's training majority baseline on the exact same rounds.</p>
+        <section id="review" class="tab-panel" role="tabpanel" aria-labelledby="tab-review" hidden>
+          <div id="review-body">
+            <p class="subtle">Loading selected case review...</p>
           </div>
-          <button id="results-resume" type="button" class="btn-primary">Start Drill</button>
-        </div>
-        <div id="res-kpis" class="res-kpis"></div>
-        <div id="review-wrap" class="review-wrap"></div>
-      </section>
-    </main>
+        </section>
+      </main>
+
+      <footer class="footer-note">
+        <p>These counts describe past rounds. They do not predict future play.</p>
+        <p class="footer-legal">Read the Round is a free, independent, offline coaching review tool. Not affiliated with, endorsed by, or sponsored by Riot Games.</p>
+      </footer>
+    </div>
   </div>
 </body>
 </html>

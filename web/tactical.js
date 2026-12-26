@@ -1,8 +1,6 @@
 (function () {
   "use strict";
 
-  // Public playable agent roles, bundled locally. No runtime requests.
-  // https://valorant-api.com/v1/agents?isPlayableCharacter=true&language=en-US
   const roles = {
     Controller: ["Astra", "Brimstone", "Clove", "Harbor", "Miks", "Omen", "Viper"],
     Duelist: ["Hush", "Iso", "Jett", "Neon", "Phoenix", "Raze", "Reyna", "Waylay", "Yoru"],
@@ -17,7 +15,13 @@
   );
 
   const choices = ["A", "B", "C", "N"];
+  const economies = ["all", "behind", "even", "ahead"];
+  const panels = ["brief", "cases", "review"];
+  const minimumReferenceSample = 8;
   const validCount = n => Number.isInteger(n) && n >= 0 && n <= 5;
+  const validSample = n => Number.isSafeInteger(n) && n >= 0;
+  const numberFormat = new Intl.NumberFormat("en-US");
+  const svgNamespace = "http://www.w3.org/2000/svg";
 
   function roleLine(names) {
     if (!Array.isArray(names)) return "";
@@ -57,1000 +61,1009 @@
     return parts.join(" · ");
   }
 
-  function openingCounts(ctx) {
-    const starts = ctx?.opening;
-    const counts = [starts?.A, starts?.B, starts?.C, starts?.Other];
-    return counts.every(validCount) && counts.reduce((a, b) => a + b, 0) === 5 ? starts : null;
-  }
+  const byId = id => document.getElementById(id);
+  const filterButtons = Array.from(document.querySelectorAll(".econ-btn[data-econ]"));
+  const tabs = panels.map(name => byId(`tab-${name}`));
 
-  function timingText(ctx, rv) {
-    const actual = rv?.outcome;
-    if (actual === "N") return "No completed plant observed.";
+  let data;
+  let scope = "all";
+  let activePanel = "brief";
+  let selectedId = null;
+  let outcomeHidden = false;
 
-    const seconds = rv?.seconds;
-    if (!choices.includes(actual) || !Number.isFinite(seconds) || seconds < 0) {
-      return "";
-    }
-
-    // Descriptive timing thresholds only, not a predictive model.
-    // Early <30s, mid-round 30–55s inclusive, late >55s.
-    const phase = seconds < 30 ? "early" : seconds <= 55 ? "mid-round" : "late";
-    const starts = openingCounts(ctx);
-    const parts = [];
-
-    if (starts) {
-      parts.push(
-        `At barrier drop, estimated A ${starts.A} · B ${starts.B} · C ${starts.C} · other ${starts.Other}.`
-      );
-    }
-
-    parts.push(`Completed plant near ${actual} ${seconds}s after barrier drop (${phase}).`);
-    parts.push("This doesn't establish a rotation or intended hit.");
-    return parts.join(" ");
-  }
-
-  function reviewStats(drills, locked, hints, confidence) {
-    const bucket = () => ({
-      total: 0, correct: 0, unassisted: 0, unassistedCorrect: 0
-    });
-    const stats = {
-      follow: bucket(),
-      deviation: bucket(),
-      confident: { total: 0, correct: 0, misses: [] }
-    };
-
-    function read(source, id, index) {
-      if (source instanceof Map) return source.get(id);
-      if (source instanceof Set) return source.has(id);
-      if (Array.isArray(source)) return source[index];
-      return source && Object.hasOwn(source, id) ? source[id] : undefined;
-    }
-
-    if (!Array.isArray(drills)) return stats;
-
-    drills.forEach((drill, index) => {
-      if (!drill) return;
-      const id = drill.id ?? `drill-${index + 1}`;
-      const pick = read(locked, id, index);
-      if (!choices.includes(pick)) return;
-
-      const actual = drill.reveal?.outcome;
-      if (!choices.includes(actual)) return;
-
-      const baseline = drill.prior?.baseline;
-      const hinted = Boolean(read(hints, id, index));
-      const correct = pick === actual;
-
-      if (choices.includes(baseline)) {
-        const group = actual === baseline ? stats.follow : stats.deviation;
-        group.total++;
-        if (correct) group.correct++;
-        if (!hinted) {
-          group.unassisted++;
-          if (correct) group.unassistedCorrect++;
-        }
-      }
-
-      if (read(confidence, id, index) === "confident") {
-        stats.confident.total++;
-        if (correct) {
-          stats.confident.correct++;
-        } else {
-          stats.confident.misses.push({
-            id,
-            index,
-            opponent: drill.opponent ?? drill.context?.opponent,
-            round: drill.round ?? drill.context?.round,
-            pick,
-            actual,
-            hinted
-          });
-        }
-      }
-    });
-
-    return stats;
-  }
-
-  function keyFor(event, locked = false) {
-    if (!event || event.repeat || event.isComposing || event.defaultPrevented ||
-        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
-      return "";
-    }
-
-    const target = event.target;
-    const tag = target?.tagName?.toLowerCase();
-    if (target?.isContentEditable ||
-        (["textarea", "select", "dialog"].includes(tag) || (tag === "input" && target?.type !== "radio")) ||
-        target?.closest?.(
-          'input:not([type="radio"]), textarea, select, dialog, [role="dialog"], [role="alertdialog"], ' +
-          '[role="textbox"], [contenteditable]:not([contenteditable="false"])'
-        )) {
-      return "";
-    }
-
-    const digit = /^Digit([1-4])$/.exec(event.code);
-    if (digit) return `choose:${choices[Number(digit[1]) - 1]}`;
-    if (!event.code && /^[1-4]$/.test(event.key)) {
-      return `choose:${choices[Number(event.key) - 1]}`;
-    }
-
-    if (event.key === "Enter" || event.code === "Enter") {
-      if (tag === "button" || tag === "a" || tag === "summary" ||
-          target?.closest?.('button, a, summary, [role="button"], [role="link"]')) {
-        return "";
-      }
-      return "lock";
-    }
-
-    if (locked && event.key === "ArrowRight" && target?.type !== "radio") return "next";
-    return "";
-  }
-
-  window.TacticalExtras = Object.freeze({
-    roleLine,
-    equipmentLine,
-    openingCounts,
-    timingText,
-    reviewStats,
-    keyFor
-  });
-})();
-
-(() => {
-  'use strict';
-
-  const SITES = ['A', 'B', 'C'];
-  const OUTCOMES = ['A', 'B', 'C', 'N'];
-  const ECON_KEYS = ['behind', 'even', 'ahead'];
-  const ECON_LABEL = { all: 'All', behind: 'Behind', even: 'Even', ahead: 'Ahead' };
-  const OUTCOME_LABEL = { A: 'Site A', B: 'Site B', C: 'Site C', N: 'No observed plant' };
-  const OUTCOME_SHORT = { A: 'A', B: 'B', C: 'C', N: 'No plant' };
-
-  const state = {
-    data: null,
-    view: 'scout',
-    econ: 'all',
-    idx: 0,
-    drafts: {},
-    hints: {},
-    locked: {},
-    confidence: {}
-  };
-
-  const $ = (id) => document.getElementById(id);
-
-  function el(tag, attrs, ...kids) {
+  function element(tag, className, text, id) {
     const node = document.createElement(tag);
-    if (attrs) {
-      for (const [k, v] of Object.entries(attrs)) {
-        if (v === null || v === undefined || v === false) continue;
-        if (k === 'class') node.className = v;
-        else if (k === 'text') node.textContent = String(v);
-        else if (k === 'hidden' || k === 'disabled' || k === 'checked') node[k] = Boolean(v);
-        else node.setAttribute(k, String(v));
-      }
-    }
-    for (const kid of kids) {
-      if (kid === null || kid === undefined || kid === false) continue;
-      node.appendChild(typeof kid === 'object' ? kid : document.createTextNode(String(kid)));
-    }
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    if (id) node.id = id;
     return node;
   }
 
-  function svgEl(tag, attrs, ...kids) {
-    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-    if (attrs) {
-      for (const [k, v] of Object.entries(attrs)) {
-        if (v !== null && v !== undefined) node.setAttribute(k, String(v));
-      }
-    }
-    for (const kid of kids) {
-      if (kid) node.appendChild(kid);
-    }
+  function button(label, className, handler, id) {
+    const node = element("button", className, label, id);
+    node.type = "button";
+    node.addEventListener("click", handler);
     return node;
   }
 
-  function fmtInt(n) {
-    return Number(n || 0).toLocaleString('en-US');
+  function announce(message) {
+    byId("live-status").textContent = message;
   }
 
-  function fmtSigned(n) {
-    const num = Number(n || 0);
-    return (num > 0 ? '+' : '') + fmtInt(num);
+  function plural(n, singular, multiple = `${singular}s`) {
+    return `${numberFormat.format(n)} ${n === 1 ? singular : multiple}`;
   }
 
-  function fmtDelta(a, b) { return fmtSigned(a - b); }
-  function fmtPct(n, total) {
-    if (!total || total <= 0) return '—';
-    const val = Math.round((n * 1000) / total) / 10;
-    return val + '%';
+  function list(items) {
+    if (items.length < 2) return items.join("");
+    if (items.length === 2) return items.join(" and ");
+    return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
   }
 
-  function fmtSec(s) {
-    if (s === null || s === undefined || !Number.isFinite(Number(s))) return 'No plant time';
-    return (Math.round(Number(s) * 10) / 10) + 's';
+  function economyLabel(value) {
+    return { all: "All loadouts", behind: "Lower", even: "Even", ahead: "Higher" }[value];
   }
 
-  function makeBar(count, total, key, isBase) {
-    const pct = total > 0 ? Math.max(0, Math.min(100, (count / total) * 100)) : 0;
-    const fillClass = 'bar-fill-' + key.toLowerCase();
-    return svgEl('svg', {
-      class: 'bar-svg',
-      viewBox: '0 0 100 8',
-      preserveAspectRatio: 'none',
-      'aria-hidden': 'true'
-    },
-      svgEl('rect', { class: 'bar-track', x: 0, y: 0, width: 100, height: 8 }),
-      svgEl('rect', { class: fillClass, x: 0, y: 0, width: pct.toFixed(1), height: 8 })
+  function outcomeLabel(value) {
+    return value === "N" ? "No observed completed plant" : `Site ${value}`;
+  }
+
+  function categoryName(value) {
+    return value === "N" ? `“${outcomeLabel(value)}”` : `site ${value}`;
+  }
+
+  function capitalize(text) {
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
+  function observed(drill) {
+    return drill.reveal.outcome;
+  }
+
+  function emptyDistribution() {
+    return {
+      sample: 0,
+      counts: Object.fromEntries(choices.map(key => [key, 0]))
+    };
+  }
+
+  function validDistribution(value) {
+    return Boolean(
+      value &&
+      validSample(value.sample) &&
+      value.counts &&
+      choices.every(key => validSample(value.counts[key])) &&
+      choices.reduce((sum, key) => sum + value.counts[key], 0) === value.sample
     );
   }
 
-  function makeSchematicHeader() {
-    return svgEl('svg', {
-      class: 'schematic-lanes',
-      viewBox: '0 0 600 30',
-      preserveAspectRatio: 'xMidYMid meet',
-      'aria-hidden': 'true'
-    },
-      svgEl('text', { class: 'lane-label', x: 300, y: 10, 'text-anchor': 'middle' }, null),
-      svgEl('line', { class: 'lane-line', x1: 100, y1: 14, x2: 500, y2: 14 }),
-      svgEl('line', { class: 'lane-line', x1: 100, y1: 14, x2: 100, y2: 29 }),
-      svgEl('line', { class: 'lane-line', x1: 300, y1: 8, x2: 300, y2: 29 }),
-      svgEl('line', { class: 'lane-line', x1: 500, y1: 14, x2: 500, y2: 29 }),
-      svgEl('circle', { class: 'lane-node', cx: 300, cy: 6, r: 3 })
-    );
-  }
+  function validatePayload(payload) {
+    if (
+      !payload ||
+      payload.schemaVersion !== 2 ||
+      !["synthetic", "licensed-local"].includes(payload.mode) ||
+      typeof payload.team !== "string" ||
+      typeof payload.map !== "string" ||
+      !payload.provenance ||
+      !validDistribution(payload.scout?.overall) ||
+      !Array.isArray(payload.scout.byEconomy) ||
+      !Array.isArray(payload.drills)
+    ) {
+      throw new Error("Invalid tactical data");
+    }
 
-  function announce(msg) {
-    const live = $('live-status');
-    if (live) live.textContent = msg;
-  }
-
-  function getBucket(key) {
-    const scout = state.data.scout;
-    if (key === 'all') return scout.overall;
-    const found = (scout.byEconomy || []).find((b) => b.bucket === key);
-    return found || { bucket: key, sample: 0, counts: { A: 0, B: 0, C: 0, N: 0 }, baseline: null };
-  }
-
-  function computeStats() {
-    const drills = state.data ? state.data.drills : [];
-    let locked = 0;
-    let correct = 0;
-    let baseCorrect = 0;
-    let hintedLocked = 0;
-    let unCount = 0;
-    let unCorrect = 0;
-    let unBase = 0;
-    for (const d of drills) {
-      const pick = state.locked[d.id];
-      if (!pick) continue;
-      const actual = d.reveal.outcome;
-      const hit = pick === actual;
-      const bHit = d.prior.baseline === actual;
-      locked += 1;
-      if (hit) correct += 1;
-      if (bHit) baseCorrect += 1;
-      if (state.hints[d.id]) {
-        hintedLocked += 1;
-      } else {
-        unCount += 1;
-        if (hit) unCorrect += 1;
-        if (bHit) unBase += 1;
+    const buckets = new Set();
+    for (const entry of payload.scout.byEconomy) {
+      if (
+        !validDistribution(entry) ||
+        !economies.slice(1).includes(entry.bucket) ||
+        buckets.has(entry.bucket)
+      ) {
+        throw new Error("Invalid economy distribution");
       }
-    }
-    return { total: drills.length, locked, correct, baseCorrect, hintedLocked, unCount, unCorrect, unBase };
-  }
-
-  function firstUnlockedIdx() {
-    const drills = state.data ? state.data.drills : [];
-    const found = drills.findIndex((d) => !state.locked[d.id]);
-    return found >= 0 ? found : Math.min(state.idx, Math.max(0, drills.length - 1));
-  }
-
-  function updateChrome() {
-    if (!state.data) return;
-    const d = state.data;
-    $('context-line').textContent = d.team + ' · ' + d.map;
-    const badge = $('mode-badge');
-    if (d.mode === 'synthetic') {
-      badge.textContent = 'Synthetic data';
-      badge.className = 'mode-badge is-synthetic';
-    } else if (d.mode === 'licensed-local') {
-      badge.textContent = 'Licensed local';
-      badge.className = 'mode-badge is-licensed';
-    } else {
-      badge.textContent = String(d.mode || 'Local');
-      badge.className = 'mode-badge';
+      buckets.add(entry.bucket);
     }
 
-    const st = computeStats();
-    $('tab-drill-meta').textContent = st.total > 0 ? (st.locked + '/' + st.total) : '';
-    const ctaText = st.total === 0 ? 'No Drills' : (st.locked === 0 ? 'Start Drill' : (st.locked < st.total ? 'Resume Drill' : 'Review Drills'));
-    const startBtn = $('start-drill');
-    startBtn.textContent = ctaText;
-    startBtn.disabled = st.total === 0;
-    const resBtn = $('results-resume');
-    resBtn.textContent = ctaText;
-    resBtn.disabled = st.total === 0;
-  }
-
-  function setView(view) {
-    state.view = view;
-    const order = ['scout', 'drill', 'results'];
-    for (const key of order) {
-      const active = key === view;
-      const tab = $('tab-' + key);
-      const panel = $(key);
-      tab.classList.toggle('is-active', active);
-      tab.setAttribute('aria-selected', String(active));
-      tab.tabIndex = active ? 0 : -1;
-      panel.hidden = !active;
-    }
-    if (state.data) {
-      if (view === 'scout') renderScout();
-      else if (view === 'drill') renderDrill();
-      else renderResults();
-    }
-  }
-
-  function renderScout() {
-    const data = state.data;
-    if (!data) return;
-    $('scout-metric').textContent = data.metric || 'Completed spike plant outcome';
-    const bucket = getBucket(state.econ);
-    const sample = bucket.sample || 0;
-    const counts = bucket.counts || { A: 0, B: 0, C: 0, N: 0 };
-    const base = bucket.baseline;
-    const econName = state.econ === 'all' ? 'All economies' : (ECON_LABEL[state.econ] + ' economy');
-    $('scout-sub').textContent = 'Earlier training series · ' + econName + ' · n = ' + fmtInt(sample);
-
-    for (const btn of $('econ-filter').querySelectorAll('[data-econ]')) {
-      const active = btn.getAttribute('data-econ') === state.econ;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    }
-
-    const sum = $('scout-summary');
-    const baseText = base ? OUTCOME_LABEL[base] : 'None';
-    const meta = el('div', { class: 'band-meta' },
-      el('span', { text: 'Abstract 3-site schematic — not a map' }),
-      el('span', null, 'Majority baseline: ', el('strong', { text: baseText }), ' (n = ' + fmtInt(sample) + ')')
-    );
-
-    const zones = el('div', { class: 'scout-zones' });
-    for (const s of SITES) {
-      const c = counts[s] || 0;
-      const isBase = base === s;
-      zones.appendChild(el('div', { class: 'zone-card site-' + s.toLowerCase() + (isBase ? ' is-baseline' : '') },
-        el('div', { class: 'zone-top' },
-          el('span', { class: 'zone-letter', text: s }),
-          isBase ? el('span', { class: 'tag-baseline', text: 'Baseline' }) : el('span', { class: 'sr-only' })
-        ),
-        el('div', { class: 'zone-stats' },
-          el('span', { class: 'zone-pct', text: fmtPct(c, sample) }),
-          el('span', { class: 'zone-count', text: c + (c === 1 ? ' attack' : ' attacks') })
-        ),
-        makeBar(c, sample, s, isBase)
-      ));
-    }
-
-    const nCount = counts.N || 0;
-    const nBase = base === 'N';
-    const nBand = el('div', { class: 'no-plant-band' + (nBase ? ' is-baseline' : '') },
-      el('div', { class: 'no-plant-label' },
-        'N · No observed plant',
-        nBase ? el('span', { class: 'tag-baseline', text: 'Baseline' }) : null
-      ),
-      makeBar(nCount, sample, 'N', nBase),
-      el('div', { class: 'no-plant-nums' },
-        el('strong', { text: fmtPct(nCount, sample) }),
-        nCount + (nCount === 1 ? ' attack' : ' attacks')
-      )
-    );
-
-    sum.replaceChildren(meta, makeSchematicHeader(), zones, nBand);
-    renderScoutDetails();
-  }
-
-  function renderScoutDetails() {
-    const data = state.data;
-    const body = $('scout-details-body');
-    const rows = [ { key: 'all', label: 'All attacks', b: data.scout.overall } ];
-    for (const k of ECON_KEYS) {
-      rows.push({ key: k, label: ECON_LABEL[k], b: getBucket(k) });
-    }
-
-    const tbody = el('tbody');
-    for (const r of rows) {
-      const n = r.b.sample || 0;
-      const c = r.b.counts || { A: 0, B: 0, C: 0, N: 0 };
-      const tr = el('tr', { class: state.econ === r.key ? 'is-current' : '' },
-        el('td', { text: r.label }),
-        el('td', { class: 'num', text: fmtInt(n) })
-      );
-      for (const k of OUTCOMES) {
-        const cnt = c[k] || 0;
-        tr.appendChild(el('td', { class: 'num', text: cnt + ' (' + fmtPct(cnt, n) + ')' }));
+    const ids = new Set();
+    for (const drill of payload.drills) {
+      if (
+        !drill ||
+        drill.id === undefined ||
+        drill.id === null ||
+        ids.has(String(drill.id)) ||
+        !drill.context ||
+        !economies.slice(1).includes(drill.context.economy) ||
+        !drill.reveal ||
+        !choices.includes(observed(drill))
+      ) {
+        throw new Error("Invalid selected case");
       }
-      tr.appendChild(el('td', { text: r.b.baseline ? OUTCOME_SHORT[r.b.baseline] : 'None' }));
-      tbody.appendChild(tr);
+      ids.add(String(drill.id));
     }
 
-    const table = el('div', { class: 'table-scroll' },
-      el('table', { class: 'data-table' },
-        el('thead', null,
-          el('tr', null,
-            el('th', { scope: 'col', text: 'Economy' }),
-            el('th', { scope: 'col', class: 'num', text: 'n' }),
-            el('th', { scope: 'col', class: 'num', text: 'A' }),
-            el('th', { scope: 'col', class: 'num', text: 'B' }),
-            el('th', { scope: 'col', class: 'num', text: 'C' }),
-            el('th', { scope: 'col', class: 'num', text: 'N' }),
-            el('th', { scope: 'col', text: 'Baseline' })
-          )
-        ),
-        tbody
-      )
-    );
+    return payload;
+  }
 
-    const p = data.provenance || {};
-    const dl = el('dl', { class: 'prov-grid' },
-      provItem('Training series', fmtInt(p.trainingSeries)),
-      provItem('Holdout series', fmtInt(p.holdoutSeries)),
-      provItem('Training rounds', fmtInt(p.trainingRounds)),
-      provItem('Holdout rounds', fmtInt(p.holdoutRounds)),
-      provItem('Excluded', fmtInt(p.excluded)),
-      provItem('Mode', data.mode || 'local')
-    );
+  function earlierDistribution(economy) {
+    if (economy === "all") return data.scout.overall;
+    return data.scout.byEconomy.find(entry => entry.bucket === economy) ||
+      emptyDistribution();
+  }
 
-    const notes = el('ul', { class: 'prov-notes' });
-    for (const note of (p.notes || [])) {
-      notes.appendChild(el('li', { text: note }));
+  function selectedCases() {
+    return scope === "all"
+      ? data.drills
+      : data.drills.filter(drill => drill.context.economy === scope);
+  }
+
+  function observedDistribution(drills) {
+    const result = emptyDistribution();
+    for (const drill of drills) {
+      result.counts[observed(drill)] += 1;
+      result.sample += 1;
+    }
+    return result;
+  }
+
+  function ranking(distribution) {
+    if (!distribution.sample) {
+      return { top: [], count: 0, next: [], nextCount: 0 };
     }
 
-    body.replaceChildren(table, dl, (p.notes && p.notes.length) ? notes : el('span'));
+    const { counts } = distribution;
+    const count = Math.max(...choices.map(key => counts[key]));
+    const top = choices.filter(key => counts[key] === count);
+    const remaining = choices.filter(key => counts[key] < count);
+    const nextCount = remaining.length
+      ? Math.max(...remaining.map(key => counts[key]))
+      : 0;
+
+    return {
+      top,
+      count,
+      next: remaining.filter(key => counts[key] === nextCount),
+      nextCount
+    };
   }
 
-  function provItem(label, val) {
-    return el('div', { class: 'prov-item' }, el('dt', { text: label }), el('dd', { text: val }));
+  function referenceFor(economy, prior) {
+    const same = earlierDistribution(economy);
+    const useSame = economy !== "all" && same.sample >= minimumReferenceSample;
+    const basis = useSame ? "same economy" : "all attacks";
+    const source = useSame ? same : data.scout.overall;
+
+    const usePrior = validDistribution(prior) &&
+      prior.basis === basis &&
+      prior.sample === source.sample &&
+      choices.every(key => prior.counts[key] === source.counts[key]);
+
+    const distribution = usePrior ? prior : source;
+    return {
+      distribution,
+      basis,
+      economy,
+      ...ranking(distribution)
+    };
   }
 
-  function buildPriorDisplay(prior) {
-    const total = prior.sample || 0;
-    const counts = prior.counts || { A: 0, B: 0, C: 0, N: 0 };
-    const grid = el('div', { class: 'prior-grid' });
-    for (const k of OUTCOMES) {
-      const c = counts[k] || 0;
-      const isBase = prior.baseline === k;
-      grid.appendChild(el('div', { class: 'prior-cell' + (isBase ? ' is-baseline' : '') },
-        el('div', { class: 'prior-cell-top' },
-          el('span', { text: k === 'N' ? 'N · No plant' : 'Site ' + k }),
-          isBase ? el('span', { class: 'tag-baseline', text: 'Baseline' }) : null
-        ),
-        el('div', { class: 'prior-cell-val' },
-          el('strong', { text: fmtPct(c, total) }),
-          ' · ' + c + ' of ' + total
-        ),
-        makeBar(c, total, k, isBase)
-      ));
+  function caseReference(drill) {
+    return referenceFor(drill.context.economy, drill.prior);
+  }
+
+  function referenceMatch(drill, reference) {
+    if (!reference.top.length) return null;
+    return reference.top.includes(observed(drill));
+  }
+
+  function referenceTitle(reference) {
+    const { top, count, distribution } = reference;
+    if (!top.length) return "No earlier reference available";
+
+    const names = list(top.map(outcomeLabel));
+    const fraction = `${count} of ${distribution.sample}`;
+    return top.length === 1
+      ? `${names} · ${fraction}`
+      : `${names} tied · ${fraction} each`;
+  }
+
+  function outcomeMarker(value) {
+    const marker = element("span", "site-label site-" + value.toLowerCase());
+    const dot = element("span", "site-dot");
+    dot.setAttribute("aria-hidden", "true");
+    marker.append(dot, document.createTextNode(outcomeLabel(value)));
+    return marker;
+  }
+
+  function referenceLabel(reference, tag = "p", className = "insight-detail") {
+    const node = element(tag, className);
+    if (!reference.top.length) {
+      node.textContent = referenceTitle(reference);
+      return node;
     }
-    return el('div', { id: 'prior-display', class: 'prior-display', tabindex: '-1' }, grid);
-  }
-
-  function renderDrillSteps() {
-    const steps = $('drill-steps');
-    const drills = state.data.drills;
-    const nodes = drills.map((d, i) => {
-      const isCur = i === state.idx;
-      const lockedPick = state.locked[d.id];
-      const isHint = Boolean(state.hints[d.id]);
-      let cls = 'step-btn';
-      const desc = ['Drill ' + (i + 1), 'Round ' + d.context.round + ' vs ' + d.context.opponent];
-      if (isCur) cls += ' is-current';
-      if (lockedPick) {
-        const hit = lockedPick === d.reveal.outcome;
-        cls += hit ? ' is-locked-hit' : ' is-locked-miss';
-        desc.push(hit ? 'locked match' : 'locked miss');
-      }
-      if (isHint) desc.push('hinted');
-      const btn = el('button', {
-        type: 'button',
-        class: cls,
-        'aria-label': desc.join(', '),
-        'aria-current': isCur ? 'step' : null
-      }, String(i + 1), isHint ? el('span', { class: 'step-dot', 'aria-hidden': 'true' }) : null);
-      btn.addEventListener('click', () => {
-        state.idx = i;
-        renderDrill();
-      });
-      return btn;
+    reference.top.forEach((key, index) => {
+      if (index) node.append(document.createTextNode(index === reference.top.length - 1 ? " and " : ", "));
+      node.append(outcomeMarker(key));
     });
-    steps.replaceChildren(...nodes);
-    $('drill-pos').textContent = drills.length ? ('Drill ' + (state.idx + 1) + ' of ' + drills.length) : '';
+    const fraction = reference.count + " of " + reference.distribution.sample;
+    node.append(document.createTextNode(reference.top.length === 1
+      ? " \u00b7 " + fraction : " tied \u00b7 " + fraction + " each"));
+    return node;
   }
 
-  function renderDrill() {
-    const data = state.data;
-    if (!data) return;
-    const drills = data.drills;
-    renderDrillSteps();
-    const body = $('drill-body');
+  function referenceBasis(reference) {
+    const sample = plural(reference.distribution.sample, "earlier attack");
+    if (reference.basis === "same economy") {
+      return `Same loadout group (${economyLabel(reference.economy)}) · ${sample}`;
+    }
+    const basis = `All loadouts · ${sample}`;
+    if (reference.economy === "all") return basis;
+    return `${basis}. Fallback because the ${economyLabel(reference.economy).toLowerCase()} group has fewer than ${minimumReferenceSample} earlier attacks.`;
+  }
+
+  function referenceRule() {
+    return `The reference uses the most frequent earlier outcome or outcomes. A case uses its loadout group when it has at least ${minimumReferenceSample} earlier attacks. Otherwise it uses all earlier attacks. This threshold does not guarantee reliability.`;
+  }
+
+  function matchTag(drill, reference, compact = false) {
+    const matched = referenceMatch(drill, reference);
+    const full = matched === null ? "No reference available" : matched
+      ? (reference.top.length > 1 ? "Matched a tied reference outcome" : "Matched the reference")
+      : "Differed from the reference";
+    const label = compact ? (matched === null ? "No reference" : matched ? "Matched" : "Differed") : full;
+    const node = element("span", "tag", label);
+    if (compact) {
+      node.setAttribute("aria-label", full);
+      node.title = full;
+    }
+    return node;
+  }
+
+  function panel(title, className = "panel") {
+    const node = element("section", className);
+    node.append(element("h3", "panel-title", title));
+    return node;
+  }
+
+  function details(summary) {
+    const node = element("details", "details");
+    node.append(element("summary", "", summary));
+    return node;
+  }
+
+  function distributionChart(distribution, label, id) {
+    const chart = element("div", "chart", undefined, id);
+    chart.setAttribute("role", "group");
+    chart.setAttribute("aria-label", label);
+
+    const { sample, counts } = distribution;
+    const { top } = ranking(distribution);
+
+    for (const key of choices) {
+      const count = counts[key];
+      const percent = sample ? count * 100 / sample : 0;
+      const row = element(
+        "div",
+        `chart-row site-${key.toLowerCase()}${top.includes(key) ? " is-top" : ""}`
+      );
+      row.dataset.outcome = key;
+      row.dataset.count = String(count);
+
+      const name = element("span", "chart-label", outcomeLabel(key));
+
+      const track = document.createElementNS(svgNamespace, "svg");
+      track.setAttribute("class", "chart-track");
+      track.setAttribute("width", "100%");
+      track.setAttribute("height", "10");
+      track.setAttribute("aria-hidden", "true");
+      track.setAttribute("focusable", "false");
+
+      const fill = document.createElementNS(svgNamespace, "rect");
+      fill.setAttribute("class", "chart-fill");
+      fill.setAttribute("x", "0");
+      fill.setAttribute("y", "0");
+      fill.setAttribute("width", `${percent}%`);
+      fill.setAttribute("height", "100%");
+      track.append(fill);
+
+      const value = element(
+        "span",
+        "chart-count",
+        sample
+          ? `${count} of ${sample} (${Math.round(percent)}%)`
+          : "0 of 0"
+      );
+
+      row.append(name, track, value);
+      chart.append(row);
+    }
+
+    return chart;
+  }
+
+  function briefing(distribution) {
+    const { sample } = distribution;
+    const { top, count, next, nextCount } = ranking(distribution);
+
+    if (!sample) {
+      return {
+        headline: "No earlier attacks in this group.",
+        detail: "There is no leading outcome for this selection."
+      };
+    }
+
+    if (sample === 1) {
+      return {
+        headline: `${outcomeLabel(top[0])} (1 of 1).`,
+        detail: "There was only one earlier attack. All other outcome counts are zero."
+      };
+    }
+
+    const names = capitalize(list(top.map(categoryName)));
+    const gap = count - nextCount;
+    const headline = top.length > 1
+      ? `${names} tied at ${count} of ${sample} each.`
+      : `${names} was most common (${count} of ${sample}).`;
+
+    if (!next.length) {
+      return { headline, detail: "All four outcomes had the same count." };
+    }
+
+    const runners = capitalize(list(next.map(categoryName)));
+    const frequency = `${nextCount}${next.length > 1 ? " each" : ""}`;
+    const detail = nextCount === 0
+      ? `All other outcomes had a count of 0, a gap of ${plural(gap, "attack")}.`
+      : `${runners} followed with ${frequency}, a gap of ${plural(gap, "attack")}.`;
+
+    return { headline, detail };
+  }
+
+  function provenanceDetails() {
+    const source = data.provenance;
+    const node = details("Source and method");
+    node.classList.add("source");
+    const items = element("ul", "comp-list");
+
+    function sourceLine(label, series, rounds) {
+      const parts = [];
+      if (validSample(series)) parts.push(plural(series, "series", "series"));
+      if (validSample(rounds)) parts.push(plural(rounds, "round"));
+      if (parts.length) {
+        items.append(element("li", "", `${label} · ${parts.join(" · ")}`));
+      }
+    }
+
+    sourceLine("Earlier sample", source.trainingSeries, source.trainingRounds);
+    sourceLine("Held-out sample", source.holdoutSeries, source.holdoutRounds);
+
+    if (validSample(source.excluded)) {
+      items.append(element("li", "", `Excluded rounds · ${source.excluded}`));
+    }
+
+    node.append(items);
+
+    if (data.mode === "synthetic") {
+      node.append(
+        element("p", "subtle", "Synthetic demonstration. All teams, rounds and statistics are fictional.")
+      );
+    }
+
+    const notes = [
+      "Each eligible attack counts once, including N (no observed completed plant). N does not establish a failed site attack.",
+      "Plant areas are estimates from historical planter snapshots. Map layouts may vary across patches.",
+      "Opening groups are coarse estimates at barrier drop. They cannot establish exact positions, intent or rotations.",
+      referenceRule(),
+      "Even means team totals differ by 5,000 or less.",
+      "Selected cases come from later held-out series and appear in chronological order. Review includes outcomes hidden in Cases.",
+      "Loadout groups compare the attacking and defending teams’ total equipment values. Historical counts do not establish causality or prescribe tactical calls."
+    ];
+    node.append(...notes.map(text => element("p", "subtle", text)));
+
+    return node;
+  }
+
+  function renderBrief() {
+    const body = byId("brief-body");
+    const distribution = earlierDistribution(scope);
+    const drills = selectedCases();
+    const insight = briefing(distribution);
+    const reference = referenceFor(scope);
+
+    const finding = element("header", "insight-card");
+    const copy = element("div");
+    copy.append(
+      element("h2", "insight-title", insight.headline, "brief-insight"),
+      element("p", "insight-detail", insight.detail)
+    );
+
+    const grid = element("div", "brief-grid");
+    const distributionPanel = panel(`Earlier attack outcomes · ${distribution.sample}`);
+    distributionPanel.append(
+      distributionChart(distribution, "Earlier attack outcomes", "brief-counts")
+    );
+
+    const referencePanel = panel("Historical reference", "panel reference");
+    referencePanel.append(
+      referenceLabel(reference),
+      element("p", "insight-meta", referenceBasis(reference))
+    );
+
+    const guidance = scope === "all"
+      ? `Each case uses its own loadout group when it has at least ${minimumReferenceSample} earlier attacks.`
+      : "The reference uses the most frequent earlier outcome, including any ties.";
+    referencePanel.append(element("p", "evidence-note", guidance));
+    grid.append(distributionPanel, referencePanel);
+
+    const actions = element("div", "action-row brief-actions");
+    const start = button(
+      "Review cases",
+      "btn-primary",
+      () => activatePanel("cases", true),
+      "start-cases"
+    );
+    start.disabled = drills.length === 0;
+    actions.append(start);
+    if (start.disabled) {
+      actions.append(element("span", "subtle", "No selected cases in this group."));
+    }
+
+    finding.append(copy);
+    body.replaceChildren(finding, grid, actions, provenanceDetails());
+  }
+
+  function pairValues(values, format) {
+    if (
+      !Array.isArray(values) ||
+      values.length !== 2 ||
+      !values.every(validSample)
+    ) {
+      return ["Unavailable", "Unavailable"];
+    }
+    return values.map(format);
+  }
+
+  function contextNode(drill) {
+    const context = drill.context;
+    const node = element("div", "panel matchup");
+    const table = element("table", "case-context", undefined, "case-context");
+    table.append(element("caption", "sr-only", "Round score and team loadout totals"));
+    const header = table.createTHead().insertRow();
+    for (const label of ["Team", "Score", "Loadout"]) {
+      const cell = element("th", "", label);
+      cell.scope = "col";
+      header.append(cell);
+    }
+
+    const scores = pairValues(context.score, String);
+    const totals = pairValues(context.loadout, n => numberFormat.format(n));
+    const body = table.createTBody();
+    const sides = [["Attackers", data.team], ["Defenders", context.opponent]];
+    sides.forEach(([side, team], index) => {
+      const row = body.insertRow();
+      const name = element("th");
+      name.scope = "row";
+      name.append(element("span", "subtle", side), team || "Unavailable");
+      const total = element("td", "", totals[index]);
+      row.append(name, element("td", "", scores[index]), total);
+    });
+    node.append(element("h3", "matchup-heading", "Loadout \u00b7 " + economyLabel(context.economy), "loadout-group"), table);
+    return node;
+  }
+
+  function openingPanel(context) {
+    const node = panel("Estimated groups at barrier drop");
+    const grid = element("div", "opening-grid", undefined, "case-opening");
+
+    for (const key of ["A", "B", "C", "Other"]) {
+      const count = context.opening?.[key];
+      const available = validCount(count);
+      const siteClass = key === "Other" ? "site-n" : `site-${key.toLowerCase()}`;
+      const cell = element("div", `opening-cell ${siteClass}`);
+
+      cell.append(
+        element("span", "chart-label", key),
+        element(
+          "span",
+          "opening-count",
+          available ? plural(count, "player") : "Unavailable"
+        )
+      );
+
+      const dots = element("div", "dot-row");
+      dots.setAttribute("aria-hidden", "true");
+
+      if (available) {
+        for (let i = 0; i < count; i += 1) {
+          dots.append(element("span", "player-dot"));
+        }
+      }
+
+      cell.append(dots);
+      grid.append(cell);
+    }
+
+    node.append(grid);
+    return node;
+  }
+
+  function teamDetails(context) {
+    const node = element("div", "teams");
+
+    const lineups = details("Lineups by role");
+    lineups.open = true;
+    const lineupList = element("ul", "comp-list");
+    const equipment = details("Detailed equipment");
+    const equipmentList = element("ul", "comp-list");
+
+    const teams = [
+      [data.team, context.agents, context.equipment?.own],
+      [context.opponent, context.enemyAgents, context.equipment?.enemy]
+    ];
+
+    for (const [team, agents, items] of teams) {
+      const lineup = element("li");
+      lineup.append(
+        element("strong", "", team),
+        element("p", "", roleLine(agents) || "Lineup unavailable")
+      );
+      lineupList.append(lineup);
+
+      const breakdown = element("li");
+      breakdown.append(
+        element("strong", "", team),
+        element("p", "", equipmentLine(items))
+      );
+      equipmentList.append(breakdown);
+    }
+
+    lineups.append(lineupList);
+    equipment.append(
+      equipmentList,
+      element("p", "subtle", "Owned-item counts describe equipment at the opening of the round.")
+    );
+
+    node.append(lineups, equipment);
+    return node;
+  }
+
+  function caseReferenceNode(reference) {
+    const node = panel("Historical reference", "reference");
+    node.id = "case-reference";
+    node.append(
+      referenceLabel(reference),
+      element("p", "insight-meta", referenceBasis(reference))
+    );
+    return node;
+  }
+
+  function outcomeNode(drill, reference) {
+    const result = element("section", "evidence-card", undefined, "case-result");
+    const reveal = drill.reveal;
+    const outcome = observed(drill);
+
+    result.hidden = outcomeHidden;
+    result.append(
+      element("p", "outcome-large site-" + outcome.toLowerCase(), outcomeLabel(outcome)),
+      matchTag(drill, reference)
+    );
+
+    if (outcome !== "N") {
+      const hasTime = Number.isFinite(reveal.seconds) && reveal.seconds >= 0;
+      result.append(
+        element(
+          "p",
+          "evidence-note",
+          hasTime
+            ? `Completed plant ${reveal.seconds} seconds after barrier drop.`
+            : "Plant time unavailable."
+        )
+      );
+    } else {
+      result.append(
+        element("p", "evidence-note", "No site is assigned to this outcome.")
+      );
+    }
+
+    if (typeof reveal.won === "boolean") {
+      const winner = reveal.won ? data.team : drill.context.opponent;
+      result.append(element("p", "evidence-note", `${winner} won the round.`));
+    }
+
+    if (typeof reveal.explanation === "string" && reveal.explanation.trim()) {
+      const explanation = details("Evidence detail");
+      explanation.append(element("p", "evidence-note", reveal.explanation.trim()));
+      result.append(explanation);
+    }
+
+    return result;
+  }
+
+  function evidencePanel(drill) {
+    const node = element("div", "panel comparison");
+    const reference = caseReference(drill);
+    const result = outcomeNode(drill, reference);
+    const controls = element("div", "comparison-head");
+
+    const toggle = button(
+      outcomeHidden ? "Reveal outcome" : "Hide outcome",
+      "btn-secondary",
+      () => {
+        outcomeHidden = !outcomeHidden;
+        result.hidden = outcomeHidden;
+        toggle.textContent = outcomeHidden ? "Reveal outcome" : "Hide outcome";
+        toggle.setAttribute("aria-expanded", String(!outcomeHidden));
+        announce(outcomeHidden ? "Outcome hidden." : "Outcome revealed.");
+      },
+      "toggle-outcome"
+    );
+
+    toggle.setAttribute("aria-controls", "case-result");
+    toggle.setAttribute("aria-expanded", String(!outcomeHidden));
+    controls.append(element("h3", "panel-title", "Observed outcome"), toggle);
+
+    node.append(controls, result, caseReferenceNode(reference));
+    return node;
+  }
+
+  function synchronizeSelection(drills) {
+    if (!drills.length) return;
+
+    if (!drills.some(drill => drill.id === selectedId)) {
+      selectedId = drills[0].id;
+      outcomeHidden = false;
+    }
+  }
+
+  function moveCase(offset) {
+    const drills = selectedCases();
+    const index = drills.findIndex(drill => drill.id === selectedId);
+    const next = drills[index + offset];
+    if (!next) return;
+
+    selectedId = next.id;
+    outcomeHidden = false;
+    renderCases();
+
+    const preferred = byId(offset < 0 ? "prev-case" : "next-case");
+    const alternate = byId(offset < 0 ? "next-case" : "prev-case");
+    const target = preferred.disabled ? alternate : preferred;
+    if (target && !target.disabled) target.focus();
+
+    announce(
+      `Case ${index + offset + 1} of ${drills.length}. ${next.context.opponent}, round ${next.context.round}.`
+    );
+  }
+
+  function renderCases() {
+    const body = byId("case-body");
+    const drills = selectedCases();
+    synchronizeSelection(drills);
+
     if (!drills.length) {
-      body.replaceChildren(el('p', { class: 'kpi-empty', text: 'No drills available in this local dataset.' }));
+      const empty = element("div", "empty-state");
+      empty.append(
+        element("h2", "section-title", "No matching cases"),
+        element("p", "subtle", "0 selected cases in this group", "case-position")
+      );
+      body.replaceChildren(empty, provenanceDetails());
       return;
     }
-    if (state.idx >= drills.length) state.idx = drills.length - 1;
-    const d = drills[state.idx];
-    const ctx = d.context;
-    const lockedPick = state.locked[d.id] || null;
-    const isLocked = Boolean(lockedPick);
-    const isHinted = Boolean(state.hints[d.id]);
-    const selected = isLocked ? lockedPick : (state.drafts[d.id] || null);
-    const opening = TacticalExtras.openingCounts(ctx);
-    const [tmLoad, enLoad] = ctx.loadout || [0, 0];
-    const [tmScore, enScore] = ctx.score || [0, 0];
-    const econClass = ctx.economy === 'ahead' ? 'tag-ahead' : (ctx.economy === 'behind' ? 'tag-behind' : 'tag-even');
 
-    const lineups = el('dl', { class: 'comp-list lineups' },
-      el('dt', { text: data.team }),
-      el('dd', { text: TacticalExtras.roleLine(ctx.agents || []) }),
-      el('dt', { text: ctx.opponent }),
-      el('dd', { text: TacticalExtras.roleLine(ctx.enemyAgents || []) })
-    );
-    const comps = el('details', { class: 'comp-disclosure' },
-      el('summary', { text: 'Equipment details' }),
-      el('dl', { class: 'comp-list' },
-        el('dt', { text: data.team + ' equipment' }),
-        el('dd', { text: TacticalExtras.equipmentLine(ctx.equipment?.own) }),
-        el('dt', { text: ctx.opponent + ' equipment' }),
-        el('dd', { text: TacticalExtras.equipmentLine(ctx.equipment?.enemy) })
-      ),
-      el('p', { class: 'equipment-note', text: 'Owned in-game items at barrier drop. Profiles describe equipment, not a verified buy type.' })
+    const index = drills.findIndex(drill => drill.id === selectedId);
+    const drill = drills[index];
+    const context = drill.context;
+    const top = element("header", "case-top");
+    const title = element("div");
+    title.append(
+      element("p", "page-kicker", `Case ${index + 1} of ${drills.length}`, "case-position"),
+      element("h2", "case-title", `Round ${context.round}`)
     );
 
-    const ctxStrip = el('div', { class: 'context-strip' },
-      el('div', { class: 'ctx-metrics' },
-        el('span', { class: 'ctx-title', text: 'Round ' + ctx.round + ' vs ' + ctx.opponent }),
-        el('span', { class: 'ctx-pair' }, 'Score ', el('strong', { text: tmScore + '–' + enScore })),
-        el('span', { class: 'ctx-pair' }, 'Loadout ', el('strong', { text: fmtInt(tmLoad) + ' vs ' + fmtInt(enLoad) + ' (' + fmtSigned(tmLoad - enLoad) + ')' })),
-        el('span', { class: 'tag-econ ' + econClass, text: ECON_LABEL[ctx.economy] || ctx.economy })
-      ),
-      ctx.equipment ? el('p', { class: 'equipment-glance', text: 'Equipment: ' + ctx.equipment.own.profile + ' vs ' + ctx.equipment.enemy.profile }) : null,
-      lineups,
-      comps
-    );
+    const grid = element("div", "case-grid");
+    grid.append(contextNode(drill), evidencePanel(drill), openingPanel(context));
 
-    const tileNodes = [];
-    const updateSelectionUI = (val) => {
-      state.drafts[d.id] = val;
-      for (const item of tileNodes) {
-        item.label.classList.toggle('is-selected', item.val === val);
-      }
-      const lb = $('lock-btn');
-      if (lb && !isLocked) lb.disabled = false;
-      const ah = $('lock-hint');
-      if (ah) ah.textContent = 'Selected: ' + OUTCOME_LABEL[val];
-    };
+    const actions = element("div", "action-row");
+    const previous = button("Previous", "btn-secondary", () => moveCase(-1), "prev-case");
+    const next = button("Next", "btn-primary", () => moveCase(1), "next-case");
 
-    const grid = el('div', { class: 'site-grid' });
-    for (const [index, s] of SITES.entries()) {
-      const est = opening?.[s];
-      const isSel = selected === s;
-      const isActual = isLocked && d.reveal.outcome === s;
-      const isMissPick = isLocked && isSel && !isActual;
-      let cls = 'site-tile site-' + s.toLowerCase();
-      if (isSel) cls += ' is-selected';
-      if (isActual) cls += ' is-actual';
-      if (isMissPick) cls += ' is-miss';
-      if (isLocked) cls += ' is-disabled';
-      const radio = el('input', {
-        class: 'site-radio',
-        type: 'radio',
-        name: 'prediction',
-        value: s,
-        'aria-keyshortcuts': isLocked ? null : String(index + 1),
-        checked: isSel,
-        disabled: isLocked
-      });
-      const tags = el('div', { class: 'site-tags' });
-      if (isLocked && isActual) tags.appendChild(el('span', { class: 'tag-match', text: 'Actual' }));
-      if (isLocked && isMissPick) tags.appendChild(el('span', { class: 'tag-miss', text: 'Your pick' }));
-      if (isLocked && isSel && isActual) tags.appendChild(el('span', { class: 'tag-match', text: 'Your pick' }));
-      const tile = el('label', { class: cls },
-        el('div', { class: 'site-tile-head' },
-          el('span', { class: 'site-tile-key' },
-            radio,
-            el('span', { class: 'sr-only', text: 'Site ' }),
-            el('span', { class: 'site-letter', text: s }),
-            el('kbd', { class: 'site-key', 'aria-hidden': 'true', text: '[' + (index + 1) + ']' })
-          ),
-          tags.childNodes.length ? tags : null
-        ),
-        el('div', { class: 'site-est' },
-          opening ? el('span', { class: 'site-dots', 'aria-hidden': 'true' },
-            ...Array.from({ length: est }, () => el('span', { class: 'site-dot' }))
-          ) : null,
-          el('span', { class: 'sr-only', text: ', ' }),
-          opening ? est + ' est.' : 'Estimate unavailable',
-          opening ? el('span', { class: 'site-est-sub', text: est === 1 ? 'start' : 'starts' }) : null
-        )
-      );
-      radio.addEventListener('change', () => updateSelectionUI(s));
-      tileNodes.push({ val: s, label: tile });
-      grid.appendChild(tile);
-    }
+    previous.disabled = index === 0;
+    next.disabled = index === drills.length - 1;
+    actions.append(previous, next);
 
-    const nSel = selected === 'N';
-    const nActual = isLocked && d.reveal.outcome === 'N';
-    const nMiss = isLocked && nSel && !nActual;
-    let nCls = 'site-tile site-tile-n';
-    if (nSel) nCls += ' is-selected';
-    if (nActual) nCls += ' is-actual';
-    if (nMiss) nCls += ' is-miss';
-    if (isLocked) nCls += ' is-disabled';
-    const nRadio = el('input', {
-      class: 'site-radio',
-      type: 'radio',
-      name: 'prediction',
-      value: 'N',
-      'aria-keyshortcuts': isLocked ? null : '4',
-      checked: nSel,
-      disabled: isLocked
-    });
-    const nTags = el('div', { class: 'site-tags' });
-    if (isLocked && nActual) nTags.appendChild(el('span', { class: 'tag-match', text: 'Actual' }));
-    if (isLocked && nMiss) nTags.appendChild(el('span', { class: 'tag-miss', text: 'Your pick' }));
-    if (isLocked && nSel && nActual) nTags.appendChild(el('span', { class: 'tag-match', text: 'Your pick' }));
-    const nTile = el('label', { class: nCls },
-      el('span', { class: 'site-n-main' },
-        nRadio,
-        el('kbd', { class: 'site-key', 'aria-hidden': 'true', text: '[4]' }),
-        el('span', { class: 'site-n-title', text: 'N · No observed plant' })
-      ),
-      el('span', { class: 'site-n-sub', text: 'Round ended without a completed plant snapshot.' }),
-      nTags.childNodes.length ? nTags : null
-    );
-    nRadio.addEventListener('change', () => updateSelectionUI('N'));
-    tileNodes.push({ val: 'N', label: nTile });
-
-    const fieldset = el('fieldset', { class: 'choice-fieldset' },
-      el('legend', { class: 'sr-only', text: 'Predict completed spike plant outcome' }),
-      el('div', { class: 'prompt-row' },
-        el('p', { class: 'prompt-title', text: 'Opening setup estimates (barrier drop)' }),
-        el('span', { class: 'prompt-other' }, 'Other: ', el('strong', { text: opening ? opening.Other + ' est.' : 'Unavailable' }), ' · Not exact map positions')
-      ),
-      grid,
-      nTile
-    );
-
-    const priorBand = el('div', { class: 'prior-band' });
-    const sampleLine = 'n = ' + fmtInt(d.prior.sample) + ' (' + d.prior.basis + ')' + (d.prior.sample < 10 ? ' · small sample' : '');
-    if (isLocked || isHinted) {
-      const statusRow = el('div', { class: 'prior-status' },
-        el('span', null, el('strong', { text: 'Training prior' }), ' · ' + sampleLine + ' · Baseline: ' + (OUTCOME_LABEL[d.prior.baseline] || 'None')),
-        isHinted ? el('span', { class: 'tag-hint', text: 'Hinted before lock' }) : el('span', { class: 'tag-even', text: 'Unassisted' })
-      );
-      const headChildren = [statusRow];
-      if (!isLocked) {
-        headChildren.push(el('button', { id: 'peek-prior', type: 'button', class: 'btn-secondary', disabled: true, text: 'Prior shown (hinted)' }));
-      }
-      priorBand.appendChild(el('div', { class: 'prior-head' }, ...headChildren));
-      priorBand.appendChild(buildPriorDisplay(d.prior));
-    } else {
-      const peekBtn = el('button', { id: 'peek-prior', type: 'button', class: 'btn-secondary', text: 'Peek prior (hint)' });
-      peekBtn.addEventListener('click', () => {
-        state.hints[d.id] = true;
-        renderDrill();
-        const pd = $('prior-display');
-        if (pd) pd.focus();
-        announce('Training prior revealed. This drill is flagged as hinted.');
-      });
-      priorBand.appendChild(el('div', { class: 'prior-head' },
-        el('span', null, el('strong', { text: 'Training prior hidden' }), ' · ' + sampleLine),
-        peekBtn
-      ));
-    }
-
-    const prevBtn = el('button', { id: 'prev-btn', type: 'button', class: 'btn-ghost', disabled: state.idx === 0, text: 'Previous' });
-    prevBtn.addEventListener('click', () => {
-      if (state.idx > 0) {
-        state.idx -= 1;
-        renderDrill();
-      }
-    });
-
-    const nextBtn = el('button', {
-      id: 'next-btn', type: 'button', class: isLocked ? 'btn-primary' : 'btn-ghost',
-      disabled: state.idx >= drills.length - 1,
-      'aria-keyshortcuts': isLocked && state.idx < drills.length - 1 ? 'ArrowRight' : null
-    }, 'Next', isLocked ? el('span', { 'aria-hidden': 'true', text: ' →' }) : null);
-    nextBtn.addEventListener('click', () => {
-      if (state.idx < drills.length - 1) {
-        state.idx += 1;
-        renderDrill();
-      }
-    });
-
-    const conf = state.confidence[d.id] || 'lean';
-    const confSelect = el('select', { id: 'confidence-select', disabled: isLocked, 'aria-label': 'Prediction confidence' },
-      el('option', { value: 'lean', text: 'Lean' }),
-      el('option', { value: 'confident', text: 'Confident' })
-    );
-    confSelect.value = conf;
-    confSelect.addEventListener('change', () => { if (!state.locked[d.id]) state.confidence[d.id] = confSelect.value; });
-    const confControl = el('label', { class: 'confidence-control' }, 'Confidence ', confSelect);
-    const lockBtn = el('button', {
-      id: 'lock-btn',
-      type: 'button',
-      class: 'btn-primary',
-      disabled: isLocked || !selected,
-      text: isLocked ? 'Locked' : 'Lock Prediction'
-    });
-    lockBtn.addEventListener('click', () => {
-      const choice = state.drafts[d.id];
-      if (!choice || state.locked[d.id]) return;
-      state.confidence[d.id] = state.confidence[d.id] || 'lean';
-      state.locked[d.id] = choice;
-      updateChrome();
-      renderDrill();
-      const vh = $('verdict-h');
-      if (vh) vh.focus();
-      announce(choice === d.reveal.outcome ? 'Prediction locked: match.' : 'Prediction locked: miss.');
-    });
-
-    const rightWrap = el('div', { class: 'action-right' }, nextBtn);
-    const st = computeStats();
-    if (isLocked && (state.idx === drills.length - 1 || st.locked === st.total)) {
-      const resLink = el('button', { type: 'button', class: 'btn-secondary', text: 'View Results' });
-      resLink.addEventListener('click', () => setView('results'));
-      rightWrap.appendChild(resLink);
-    }
-
-    const actionRow = el('div', { class: 'action-row' },
-      prevBtn,
-      el('div', { class: 'action-mid' },
-        confControl,
-        lockBtn,
-        !isLocked ? el('span', { id: 'lock-hint', class: 'action-hint', text: selected ? ('Selected: ' + OUTCOME_LABEL[selected]) : 'Select A, B, C, or N to lock.' }) : null
-      ),
-      rightWrap
-    );
-
-    const question = el('h2', { class: 'drill-question', text: 'Where will ' + data.team + ' complete the spike plant, if any?' });
-    const parts = [ctxStrip, question];
-    if (isLocked) {
-      const rv = d.reveal;
-      const hit = lockedPick === rv.outcome;
-      const bHit = d.prior.baseline === rv.outcome;
-      const verdictText = hit
-        ? ('Correct - ' + OUTCOME_LABEL[rv.outcome])
-        : ('Missed - predicted ' + OUTCOME_SHORT[lockedPick] + ', actual ' + OUTCOME_LABEL[rv.outcome]);
-      parts.push(el('article', { class: 'reveal-panel ' + (hit ? 'is-match' : 'is-miss') },
-        el('h2', { id: 'verdict-h', class: 'verdict-h', tabindex: '-1', text: verdictText }),
-        actionRow,
-        el('div', { class: 'reveal-meta' },
-          el('span', null, 'Your pick: ', el('strong', { text: OUTCOME_SHORT[lockedPick] })),
-          el('span', null, 'Actual: ', el('strong', { text: OUTCOME_SHORT[rv.outcome] })),
-          el('span', null, 'Baseline: ', el('strong', { text: OUTCOME_SHORT[d.prior.baseline] + (bHit ? ' (match)' : ' (miss)') })),
-          el('span', null, 'Round: ', el('strong', { text: rv.won ? (data.team + ' won') : (data.team + ' lost') })),
-          el('span', null, 'Plant time: ', el('strong', { text: fmtSec(rv.seconds) }))
-        ),
-        el('p', { class: 'reveal-text', text: rv.explanation }),
-        el('p', { class: 'timing-detail', text: TacticalExtras.timingText(ctx, rv) }),
-        el('p', { class: 'confidence-detail', text: 'Your confidence: ' + ((state.confidence[d.id] || 'lean') === 'confident' ? 'Confident' : 'Lean') })
-      ));
-    }
-    parts.push(fieldset, priorBand);
-    if (!isLocked) parts.push(actionRow);
-    parts.push(el('p', { class: 'shortcut-note', text: 'Keys: 1–4 choose · Enter lock · Right Arrow next after lock' }));
-    body.replaceChildren(...parts);
+    top.append(title, actions);
+    body.replaceChildren(top, grid, teamDetails(context), provenanceDetails());
   }
 
-  function kpiBlock(label, value, sub) {
-    return el('div', null,
-      el('div', { class: 'kpi-label', text: label }),
-      el('div', { class: 'kpi-val', text: value }),
-      sub ? el('div', { class: 'kpi-sub', text: sub }) : null
-    );
+  function returnToCase(id) {
+    const drill = selectedCases().find(item => item.id === id);
+    if (!drill) return;
+
+    if (selectedId !== drill.id) {
+      selectedId = drill.id;
+      outcomeHidden = false;
+    }
+
+    renderCases();
+    activatePanel("cases", true);
+    announce(`${drill.context.opponent}, round ${drill.context.round}.`);
   }
 
-  function renderResults() {
-    const data = state.data;
-    if (!data) return;
-    const st = computeStats();
-    const kpis = $('res-kpis');
+  function reviewSummary(drills) {
+    const summary = element("section", "review-summary", undefined, "review-summary");
+    const references = drills.map(caseReference);
+    const matches = drills.map((drill, index) =>
+      referenceMatch(drill, references[index])
+    );
+    const comparable = matches.filter(value => value !== null).length;
+    const matched = matches.filter(value => value === true).length;
 
-    if (st.locked === 0) {
-      kpis.replaceChildren(el('p', { class: 'kpi-empty', text: '0 of ' + st.total + ' drills locked. Lock at least one drill to compare your predictions against the training majority baseline.' }));
+    let headline;
+    if (!drills.length) {
+      headline = "No selected cases match this scope.";
+    } else if (!comparable) {
+      headline = "No earlier reference is available for these selected cases.";
+    } else if (comparable === drills.length) {
+      headline = `Reference matched ${matched} of ${plural(drills.length, "selected case")}.`;
     } else {
-      function comparisonRow(scope, hits, baseline, total) {
-        const delta = hits - baseline;
-        return el('section', { class: 'kpi-row' },
-          el('h4', { class: 'kpi-group-title', text: scope }),
-          el('div', { class: 'kpi-grid' },
-            kpiBlock('Your accuracy', fmtPct(hits, total), total ? hits + ' / ' + total + ' matched' : null),
-            kpiBlock('Majority baseline', fmtPct(baseline, total), total ? baseline + ' / ' + total + ' same drills' : null),
-            kpiBlock('vs baseline', total ? fmtDelta(hits, baseline) : '—', total ? (Math.abs(delta) === 1 ? 'drill' : 'drills') : null)
-          )
-        );
-      }
+      headline = `Reference matched ${matched} of ${plural(comparable, "selected case")} with an earlier reference.`;
+    }
 
-      const comparison = el('div', { class: 'kpi-group' },
-        el('div', { class: 'kpi-group-head' },
-          el('h3', { class: 'kpi-group-title', text: 'Accuracy vs training majority baseline' }),
-          el('span', { class: 'kpi-group-note', text: st.locked + ' of ' + st.total + ' locked · ' + st.hintedLocked + ' hinted · ' + st.unCount + ' unassisted' })
-        ),
-        comparisonRow('Whole session (all locked)', st.correct, st.baseCorrect, st.locked),
-        comparisonRow('Unassisted', st.unCorrect, st.unBase, st.unCount),
-        el('p', { class: 'kpi-group-note', text:
-          (st.unCount ? '' : 'Unavailable for unassisted drills. No unassisted predictions locked. ') +
-          'Unassisted means no in-drill prior peek. Scout remains available.'
-        })
+    summary.append(element("h2", "insight-title", headline));
+
+    const notes = [];
+    if (comparable) {
+      notes.push("A match means the observed outcome was among the most frequent in that case's earlier sample, including ties.");
+    }
+    if (comparable < drills.length) {
+      notes.push(plural(drills.length - comparable, "selected case") + " without an earlier reference.");
+    }
+    if (drills.length) {
+      notes.push(drills.length === 1
+        ? "One selected round from a held-out series."
+        : "Selected held-out cases do not represent all later attacks.");
+    }
+    if (notes.length) summary.append(element("p", "insight-detail", notes.join(" ")));
+
+    return summary;
+  }
+
+  function reviewTable(drills) {
+    const wrapper = element("div", "table-scroll");
+    wrapper.tabIndex = 0;
+    wrapper.setAttribute("role", "region");
+    wrapper.setAttribute("aria-label", "Selected case evidence table");
+
+    const table = element("table", "review-table", undefined, "review-table");
+    table.append(
+      element("caption", "sr-only", `Selected later cases · ${economyLabel(scope)}`)
+    );
+
+    const head = element("thead");
+    const labels = element("tr");
+
+    for (const label of ["Case", "Opponent", "Observed", "Attacker loadout", "Historical reference", "Comparison"]) {
+      const column = element("th", "", label);
+      column.scope = "col";
+      labels.append(column);
+    }
+
+    head.append(labels);
+    const body = element("tbody");
+
+    drills.forEach((drill, index) => {
+      const context = drill.context;
+      const reference = caseReference(drill);
+      const row = element("tr");
+      row.dataset.caseId = String(drill.id);
+
+      const metadata = element("th");
+      metadata.scope = "row";
+      metadata.append(
+        element("span", "", context.opponent),
+        element("div", "subtle", `Round ${context.round}`)
       );
 
-      const review = TacticalExtras.reviewStats(data.drills, state.locked, state.hints, state.confidence);
-      const fmtGroup = (g) => g.total ? g.correct + ' / ' + g.total + ' correct' : 'No locked rounds';
-      const insights = el('div', { id: 'tendency-review', class: 'review-insights' },
-        el('h3', { text: 'How you read the tendency' }),
-        el('p', { class: 'review-caption', text: 'Compare outcome with the earlier-series majority baseline. Small groups are descriptive only.' }),
-        el('dl', { class: 'insight-lines' },
-          el('dt', { text: 'Opponent followed baseline' }), el('dd', { id: 'tendency-follow', text: fmtGroup(review.follow) }),
-          el('dt', { text: 'Opponent broke baseline' }), el('dd', { id: 'tendency-deviation', text: fmtGroup(review.deviation) }),
-          el('dt', { text: 'Confident predictions' }), el('dd', { id: 'confidence-review', text: review.confident.correct + ' / ' + review.confident.total + ' correct · ' + review.confident.misses.length + ' misses' })
-        )
+      const outcome = element("td");
+      outcome.append(outcomeMarker(observed(drill)));
+      const prior = element("td");
+      prior.append(
+        referenceLabel(reference, "span", "reference-label"),
+        element("div", "subtle", referenceBasis(reference))
       );
-      if (review.confident.misses.length) {
-        const missed = el('details', { class: 'disclosure confidence-misses' }, el('summary', { text: 'Review high-confidence misses (' + review.confident.misses.length + ')' }));
-        const list = el('ul', { class: 'miss-list' });
-        for (const m of review.confident.misses) {
-          const open = el('button', { class: 'link-btn', type: 'button', text: 'Drill ' + (m.index + 1) + ' · Round ' + m.round + ' vs ' + m.opponent + ' · Pick ' + OUTCOME_SHORT[m.pick] + ', actual ' + OUTCOME_SHORT[m.actual] + (m.hinted ? ' (hinted)' : '') });
-          open.addEventListener('click', () => { state.idx = m.index; setView('drill'); });
-          list.appendChild(el('li', null, open));
+
+      const comparison = element("td");
+      comparison.append(matchTag(drill, reference, true));
+
+      const action = element("td");
+      const open = button(
+        `Case ${index + 1}`,
+        "link-btn",
+        () => returnToCase(drill.id)
+      );
+      open.setAttribute(
+        "aria-label",
+        `Open case ${index + 1}, ${context.opponent}, round ${context.round}`
+      );
+      action.append(open);
+
+      row.append(
+        action,
+        metadata,
+        outcome,
+        element("td", "", economyLabel(context.economy)),
+        prior,
+        comparison
+      );
+      body.append(row);
+    });
+
+    table.append(head, body);
+    wrapper.append(table);
+    return wrapper;
+  }
+
+  function renderReview() {
+    const body = byId("review-body");
+    const drills = selectedCases();
+    const earlier = earlierDistribution(scope);
+    const later = observedDistribution(drills);
+
+    const grid = element("div", "review-grid");
+    const earlierPanel = panel(`Earlier attacks · ${earlier.sample}`);
+    const laterPanel = panel(`Selected later cases · ${later.sample}`);
+
+    earlierPanel.append(distributionChart(earlier, "Earlier attacks in this scope"));
+    laterPanel.append(distributionChart(later, "Selected later cases in this scope"));
+
+    if (!earlier.sample) {
+      earlierPanel.append(element("p", "subtle", "No earlier attacks in this scope."));
+    }
+    if (!later.sample) {
+      laterPanel.append(element("p", "subtle", "No selected later cases in this scope."));
+    }
+
+    grid.append(earlierPanel, laterPanel);
+
+    const contents = [reviewSummary(drills), grid];
+
+    if (drills.length) {
+      const heading = element("div", "table-heading");
+      heading.append(
+        element("h3", "panel-title", "Selected cases in chronological order"),
+        element("p", "subtle scroll-hint", "Scroll across the table to compare references.")
+      );
+      contents.push(heading, reviewTable(drills));
+    }
+
+    body.replaceChildren(...contents, provenanceDetails());
+  }
+
+  function renderScope() {
+    const drills = selectedCases();
+    const earlier = earlierDistribution(scope);
+
+    synchronizeSelection(drills);
+
+    for (const filter of filterButtons) {
+      filter.setAttribute("aria-pressed", String(filter.dataset.econ === scope));
+    }
+
+    byId("scope-summary").textContent =
+      `${economyLabel(scope)} · ${plural(earlier.sample, "earlier attack")} · ${plural(drills.length, "selected case")}`;
+
+    renderBrief();
+    renderCases();
+    renderReview();
+  }
+
+  function activatePanel(name, focusTab = false) {
+    if (!panels.includes(name)) return;
+    activePanel = name;
+
+    panels.forEach((panelName, index) => {
+      const selected = panelName === activePanel;
+      const tab = tabs[index];
+      const content = byId(panelName);
+
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", String(selected));
+      tab.setAttribute("aria-controls", panelName);
+      tab.tabIndex = selected ? 0 : -1;
+
+      content.setAttribute("role", "tabpanel");
+      content.setAttribute("aria-labelledby", tab.id);
+      content.hidden = !selected;
+      content.tabIndex = 0;
+    });
+
+    if (focusTab) byId(`tab-${name}`).focus();
+  }
+
+  function bindControls() {
+    tabs.forEach((tab, index) => {
+      tab.type = "button";
+      tab.addEventListener("click", () => activatePanel(panels[index]));
+
+      tab.addEventListener("keydown", event => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+
+        let target;
+        switch (event.key) {
+          case "ArrowRight":
+            target = (index + 1) % tabs.length;
+            break;
+          case "ArrowLeft":
+            target = (index + tabs.length - 1) % tabs.length;
+            break;
+          case "Home":
+            target = 0;
+            break;
+          case "End":
+            target = tabs.length - 1;
+            break;
+          default:
+            return;
         }
-        missed.appendChild(list); insights.appendChild(missed);
-      }
-      kpis.replaceChildren(comparison, insights);
-    }
 
-    const columns = ['#', 'Round', 'Economy', 'Hint', 'Confidence', 'Pick', 'Actual', 'Baseline', 'Result', 'Action'];
-    const tbody = el('tbody', { role: 'rowgroup' });
-    data.drills.forEach((d, i) => {
-      const pick = state.locked[d.id];
-      const isLocked = Boolean(pick);
-      const isHint = Boolean(state.hints[d.id]);
-      const hit = isLocked && pick === d.reveal.outcome;
-      const openBtn = el('button', { type: 'button', class: 'link-btn', text: isLocked ? 'Review' : 'Open' });
-      openBtn.addEventListener('click', () => {
-        state.idx = i;
-        setView('drill');
+        event.preventDefault();
+        activatePanel(panels[target], true);
       });
-      const hintCell = isHint
-        ? el('span', { class: 'tag-hint', text: 'Hinted' })
-        : el('span', { class: isLocked ? '' : 'muted-cell', text: isLocked ? 'Unassisted' : '—' });
-      const resCell = isLocked
-        ? el('span', { class: hit ? 'tag-match' : 'tag-miss', text: hit ? 'Match' : 'Miss' })
-        : el('span', { class: 'muted-cell', text: 'Pending' });
-      const row = el('tr', { role: 'row' },
-        el('td', { text: String(i + 1) }),
-        el('td', { text: 'R' + d.context.round + ' vs ' + d.context.opponent }),
-        el('td', { text: ECON_LABEL[d.context.economy] || d.context.economy }),
-        el('td', null, hintCell),
-        el('td', { text: isLocked ? ((state.confidence[d.id] || 'lean') === 'confident' ? 'Confident' : 'Lean') : '-' }),
-        el('td', { class: isLocked ? '' : 'muted-cell', text: isLocked ? OUTCOME_SHORT[pick] : '—' }),
-        el('td', { class: isLocked ? '' : 'muted-cell', text: isLocked ? OUTCOME_SHORT[d.reveal.outcome] : '—' }),
-        el('td', { class: isLocked ? '' : 'muted-cell', text: isLocked ? OUTCOME_SHORT[d.prior.baseline] : '—' }),
-        el('td', null, resCell),
-        el('td', null, openBtn)
-      );
-      Array.from(row.cells).forEach((cell, index) => {
-        cell.setAttribute('role', 'cell');
-        cell.prepend(el('span', { class: 'review-label', 'aria-hidden': 'true', text: columns[index] }));
-      });
-      tbody.appendChild(row);
     });
 
-    const wrap = $('review-wrap');
-    wrap.replaceChildren(
-      el('h3', { text: 'Drill review' }),
-      el('div', { class: 'table-scroll' },
-        el('table', { class: 'data-table', role: 'table' },
-          el('thead', { role: 'rowgroup' },
-            el('tr', { role: 'row' },
-              ...columns.map(text => el('th', { role: 'columnheader', scope: 'col', text })))
-          ),
-          tbody
-        )
-      )
-    );
-  }
+    for (const filter of filterButtons) {
+      filter.type = "button";
+      filter.setAttribute("aria-pressed", String(filter.dataset.econ === scope));
 
-  function resetSession() {
-    state.drafts = {};
-    state.hints = {};
-    state.locked = {};
-    state.confidence = {};
-    state.idx = 0;
-    state.econ = 'all';
-    if (!state.data) return;
-    updateChrome();
-    renderScout(); renderDrill(); renderResults();
-    announce('Session reset. All predictions and hints cleared.');
-  }
+      filter.addEventListener("click", () => {
+        const nextScope = filter.dataset.econ;
+        if (!economies.includes(nextScope) || nextScope === scope) return;
 
-  function bindEvents() {
-    const tabOrder = ['scout', 'drill', 'results'];
-    tabOrder.forEach((key, i) => {
-      const tab = $('tab-' + key);
-      tab.addEventListener('click', () => setView(key));
-      tab.addEventListener('keydown', (e) => {
-        let next = -1;
-        if (e.key === 'ArrowRight') next = (i + 1) % tabOrder.length;
-        else if (e.key === 'ArrowLeft') next = (i + tabOrder.length - 1) % tabOrder.length;
-        else if (e.key === 'Home') next = 0;
-        else if (e.key === 'End') next = tabOrder.length - 1;
-        if (next >= 0) {
-          e.preventDefault();
-          const target = tabOrder[next];
-          setView(target);
-          $('tab-' + target).focus();
+        scope = nextScope;
+
+        if (data) {
+          renderScope();
+          announce(byId("scope-summary").textContent);
+        } else {
+          for (const item of filterButtons) {
+            item.setAttribute("aria-pressed", String(item.dataset.econ === scope));
+          }
         }
       });
-    });
-
-    for (const btn of $('econ-filter').querySelectorAll('[data-econ]')) {
-      btn.addEventListener('click', () => {
-        state.econ = btn.getAttribute('data-econ') || 'all';
-        if (state.data) renderScout();
-      });
     }
 
-    const goDrill = () => {
-      if (!state.data || !state.data.drills.length) return;
-      state.idx = firstUnlockedIdx();
-      setView('drill');
-    };
-    $('start-drill').addEventListener('click', goDrill);
-    $('results-resume').addEventListener('click', goDrill);
-    $('reset-btn').addEventListener('click', resetSession);
-    document.addEventListener('keydown', (e) => {
-      if (state.view !== 'drill' || !state.data || !state.data.drills.length) return;
-      const d = state.data.drills[state.idx];
-      const action = TacticalExtras.keyFor(e, Boolean(state.locked[d.id]));
-      if (action.startsWith('choose:') && !state.locked[d.id]) {
-        const key = action.slice(7); const radio = $('drill-body').querySelector('input[value="' + key + '"]');
-        if (radio && !radio.disabled) { e.preventDefault(); radio.click(); }
-      } else if (action === 'lock' && $('lock-btn') && !$('lock-btn').disabled) {
-        e.preventDefault(); $('lock-btn').click();
-      } else if (action === 'next' && state.locked[d.id] && $('next-btn') && !$('next-btn').disabled) {
-        e.preventDefault(); $('next-btn').click();
-      }
-    });
+    activatePanel(activePanel);
   }
 
-  async function init() {
-    bindEvents();
+  async function initialize() {
+    const app = byId("app");
+    const error = byId("load-error");
+
+    bindControls();
+    error.hidden = true;
+    app.setAttribute("aria-busy", "true");
+
     try {
-      const res = await fetch('/api/tactical', { headers: { Accept: 'application/json' } });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-      if (!data || !data.scout || !data.scout.overall || !Array.isArray(data.drills)) {
-        throw new Error('Unexpected /api/tactical schema');
-      }
-      state.data = data;
-      updateChrome();
-      renderScout();
-    } catch (err) {
-      const box = $('load-error');
-      box.textContent = 'Unable to load /api/tactical (' + err.message + '). Ensure the local server is running and reload.';
-      box.hidden = false;
-      $('context-line').textContent = 'Unavailable';
-      $('start-drill').disabled = true;
-      $('results-resume').disabled = true;
+      const response = await fetch('/api/tactical', {headers:{Accept:'application/json'}});
+      if (!response.ok) throw new Error("Tactical data unavailable");
+
+      data = validatePayload(await response.json());
+
+      byId("context-line").textContent = `${data.team} · ${data.map}`;
+      byId("mode-badge").textContent = data.mode === "synthetic"
+        ? "Synthetic demonstration"
+        : "Licensed local evidence";
+
+      renderScope();
+      activatePanel(activePanel);
+    } catch {
+      data = undefined;
+      error.textContent = "The historical evidence could not be loaded. Check the local tactical data and reload the page.";
+      error.hidden = false;
+      byId("scope-summary").textContent = "Sample unavailable";
+      announce(error.textContent);
+    } finally {
+      app.setAttribute("aria-busy", "false");
     }
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-  else init();
+  initialize();
 })();
