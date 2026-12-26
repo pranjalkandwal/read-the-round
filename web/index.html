@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Read the Round — pre-match historical VALORANT opponent scouting workspace for first observed utility cast origin.">
+  <title>Read the Round — Pre-Match Scouting Workspace</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to workspace</a>
+
+  <div class="app-shell">
+    <header class="masthead" id="masthead">
+      <div class="brand-block">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true" focusable="false">
+          <rect x="1.5" y="1.5" width="29" height="29" rx="5" fill="#0e1720" stroke="#2b4353" stroke-width="1.25"/>
+          <rect x="5.5" y="5.5" width="5.5" height="5.5" rx="1" fill="#1b4c59"/>
+          <rect x="13.25" y="5.5" width="5.5" height="5.5" rx="1" fill="#23717e"/>
+          <rect x="21" y="5.5" width="5.5" height="5.5" rx="1" fill="#15303d"/>
+          <rect x="5.5" y="13.25" width="5.5" height="5.5" rx="1" fill="#15303d"/>
+          <rect x="13.25" y="13.25" width="5.5" height="5.5" rx="1" fill="#e8735a"/>
+          <rect x="21" y="13.25" width="5.5" height="5.5" rx="1" fill="#1a404d"/>
+          <rect x="5.5" y="21" width="5.5" height="5.5" rx="1" fill="#132631"/>
+          <rect x="13.25" y="21" width="5.5" height="5.5" rx="1" fill="#1b4c59"/>
+          <rect x="21" y="21" width="5.5" height="5.5" rx="1" fill="#132631"/>
+        </svg>
+        <div class="brand-copy">
+          <h1 class="brand-title">Read the Round</h1>
+          <p class="brand-sub" id="brand-sub">Historical pre-match utility cast origin scout</p>
+        </div>
+      </div>
+
+      <div class="masthead-meta" id="masthead-meta">
+        <span class="mode-pill mode-pill--loading" id="mode-pill">Loading local data</span>
+        <p class="meta-line" id="meta-matchup">Waiting for /api/scout</p>
+        <p class="meta-line meta-line--mono" id="meta-splits"></p>
+      </div>
+    </header>
+
+    <div class="scope-ribbon" role="note">
+      <span class="scope-dot" aria-hidden="true"></span>
+      <span>Cast origin is not landing location.</span>
+      <span class="scope-sep" aria-hidden="true">/</span>
+      <span>Earlier series form priors; latest series are held-out drills.</span>
+      <span class="scope-sep" aria-hidden="true">/</span>
+      <span>Pre-match prep only &mdash; no live advice.</span>
+    </div>
+
+    <nav class="tab-bar" aria-label="Workspace views">
+      <div class="tab-list" role="tablist" aria-label="Read the Round sections">
+        <button type="button" class="tab-btn" role="tab" id="tab-scout" aria-selected="true" aria-controls="panel-scout" tabindex="0" data-tab="scout">
+          <span>Scout</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="tab-drill" aria-selected="false" aria-controls="panel-drill" tabindex="-1" data-tab="drill">
+          <span>Drill</span>
+          <span class="tab-count" id="tab-drill-count" hidden>0/0</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="tab-results" aria-selected="false" aria-controls="panel-results" tabindex="-1" data-tab="results">
+          <span>Results</span>
+          <span class="tab-count tab-count--accent" id="tab-results-count" hidden>0</span>
+        </button>
+      </div>
+
+      <div class="tab-actions">
+        <button type="button" class="btn-ghost btn-sm" id="btn-reload">Reload data</button>
+      </div>
+    </nav>
+
+    <div class="inline-confirm" id="reload-confirm" role="region" aria-label="Confirm reload" hidden>
+      <p class="inline-confirm__text">Reloading <code>/api/scout</code> clears your current session picks and locked answers.</p>
+      <div class="inline-confirm__actions">
+        <button type="button" class="btn-coral btn-sm" id="btn-reload-confirm">Confirm reload</button>
+        <button type="button" class="btn-ghost btn-sm" id="btn-reload-cancel">Cancel</button>
+      </div>
+    </div>
+
+    <div id="live-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+    <main id="main-content" class="workspace" tabindex="-1">
+      <section id="state-loading" class="state-panel" aria-label="Loading scouting data">
+        <div class="state-panel__inner">
+          <div class="loader-grid" aria-hidden="true">
+            <span></span><span></span><span></span>
+            <span></span><span></span><span></span>
+            <span></span><span></span><span></span>
+          </div>
+          <h2 class="state-title">Loading local scouting artifact</h2>
+          <p class="state-copy">Requesting validated summary from <code>GET /api/scout</code>. No external requests are made.</p>
+        </div>
+      </section>
+
+      <section id="state-error" class="state-panel state-panel--error" role="alert" hidden>
+        <div class="state-panel__inner">
+          <p class="eyebrow eyebrow--coral">Local data unavailable</p>
+          <h2 class="state-title" id="error-title">Could not load /api/scout</h2>
+          <p class="state-copy" id="error-detail"></p>
+          <p class="state-hint">Confirm the local server is running on <code>http://127.0.0.1:8000</code> and serves valid schema v1 JSON at <code>/api/scout</code>.</p>
+          <div class="state-actions">
+            <button type="button" class="btn-coral" id="btn-retry">Retry fetch</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-scout" class="view-panel" role="tabpanel" aria-labelledby="tab-scout" hidden></section>
+      <section id="panel-drill" class="view-panel" role="tabpanel" aria-labelledby="tab-drill" hidden></section>
+      <section id="panel-results" class="view-panel" role="tabpanel" aria-labelledby="tab-results" hidden></section>
+    </main>
+
+    <footer class="app-footer">
+      <p>Source: local <code>GET /api/scout</code> only. Zero remote fonts, images, scripts, or analytics.</p>
+      <p id="footer-session-note">Drill picks and locked answers stay in browser memory for this session only.</p>
+    </footer>
+  </div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

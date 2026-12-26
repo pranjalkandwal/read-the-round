@@ -1,0 +1,91 @@
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.secret
+*.credentials
+credentials.json
+credentials-*.json
+service-account*.json
+service_account*.json
+client_secret*.json
+secrets.json
+secrets.yaml
+secrets.yml
+secrets/
+.secrets/
+.aws/
+.ssh/
+.netrc
+.npmrc
+
+# Dependencies and environments
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Generated builds, tests and caches
+build/
+dist/
+out/
+target/
+coverage/
+.coverage
+htmlcov/
+.cache/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.next/
+.nuxt/
+.vite/
+.turbo/
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Runtime and local data
+*.log
+logs/
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+tmp/
+temp/
+.local/
+artifacts/
+
+# Local tools and operating system
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+.worktrees/
+
+# Keep dependency lockfiles tracked.
+# Example environment files must contain placeholders only.
+# Ignore rules do not protect files already tracked by Git.
+
+# Proprietary event dataset and reconstructable extracts: never commit
+stl-hackathon-2026-grid-starter/
+*.zst
+*.jsonl
+*.parquet
+*.duckdb
+*.csv
+data/
