@@ -2,7 +2,7 @@
 
 ## Problem and design
 
-A coach has limited preparation time and needs an understandable historical pattern, the cases that support or contradict it, and explicit uncertainty. Read the Round focuses on attack-side completed-plant outcomes on one map. It does not reconstruct exact utility trajectories or recommend a tactical call.
+A coach has limited preparation time and needs an understandable historical pattern, the cases that support or contradict it, and explicit uncertainty. Tacline focuses on attack-side completed-plant outcomes on one map. It does not reconstruct exact utility trajectories or recommend a tactical call.
 
 ## Pipeline
 

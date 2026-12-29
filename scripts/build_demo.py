@@ -39,7 +39,7 @@ def build(output: Path) -> None:
     closing = "</main>" if "</main>" in html else "</body>"
     note = (
         '<p class="scope-note">Synthetic data only. No live advice. '
-        "Read the Round isn't endorsed by Riot Games and doesn't reflect the "
+        "Tacline isn't endorsed by Riot Games and doesn't reflect the "
         "views or opinions of Riot Games or anyone officially involved in "
         "producing or managing Riot Games properties. Riot Games, and all "
         "associated properties are trademarks or registered trademarks of "

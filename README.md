@@ -1,8 +1,8 @@
-# Read the Round
+# Tacline
 
 **See earlier patterns. Review later evidence.**
 
-Read the Round is an independent, local-first historical opponent evidence review prototype for the Cloud9 x JetBrains Sky's The Limit 2026, Category 1. It helps a coach decide which historical attack tendencies deserve discussion, inspect individual exceptions, and compare selected later rounds with an earlier reference. It is not a live-match tool, an automated anti-strat system, or a prediction model.
+Tacline is an independent, local-first historical opponent evidence review prototype for the Cloud9 x JetBrains Sky's The Limit 2026, Category 1. It helps a coach decide which historical attack tendencies deserve discussion, inspect individual exceptions, and compare selected later rounds with an earlier reference. It is not a live-match tool, an automated anti-strat system, or a prediction model.
 
 ## Run the current app
 
@@ -65,7 +65,7 @@ Optional browser tests: install requirements-dev.txt and Playwright Chromium (or
 
 The original utility-origin prototype remains in app.py on port 8000 as an earlier experiment; the submission candidate is tactical_app.py on port 8001.
 
-Read the Round is independent and not endorsed by Riot Games or the game publisher. All relevant marks belong to their respective owners. No live or ranked-account scouting, official artwork, wagering, or paid API calls.
+Tacline is independent and not endorsed by Riot Games or the game publisher. All relevant marks belong to their respective owners. No live or ranked-account scouting, official artwork, wagering, or paid API calls.
 
 ## License
 
